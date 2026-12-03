@@ -527,8 +527,12 @@ class GameManager:
             Drum("Crash", pygame.K_l, "L", 5, 100, (215, 190, 92), (620, 210, 210, 50), 0.70, 800, False),
         ]
         self.shop = Shop(self.drums)
+        if getattr(sys, "frozen", False):
+            app_directory = os.path.dirname(sys.executable)
+        else:
+            app_directory = os.path.dirname(os.path.abspath(__file__))
         self.save_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
+            app_directory,
             "drum_tycoon_save.json",
         )
         self.load_game()
