@@ -1,5 +1,5 @@
 {
-  "money": 100,
+  "money": 741,
   "drums": {
     "Snare": {
       "level": 0,
@@ -67,5 +67,26 @@
     1220,
     780
   ],
-  "location_level": 0
+  "location_level": 1,
+  "total_hits": 204,
+  "audience_count": 10,
+  "audience_growth_progress": 0,
+  "total_earned": 641,
+  "total_upgrades": 0,
+  "manager_level": 0,
+  "manager_cost": 500,
+  "unlocked_achievements": [
+    "Majitel sestavy",
+    "Padesátkový rytmus",
+    "První úder"
+  ],
+  "quest_progress": {
+    "hits": 204,
+    "earned": 641,
+    "upgrades": 0
+  },
+  "quest_claimed": [
+    "hits:50"
+  ],
+  "intro_seen": true
 }

@@ -4,6 +4,7 @@ import sys
 import math
 import json
 import os
+import random
 
 import pygame
 
@@ -22,13 +23,15 @@ MUTED = (155, 168, 164)
 ACCENT = (238, 119, 74)
 GREEN = (151, 204, 139)
 RED = (222, 105, 94)
+MAX_AUDIENCE = 12
+HITS_PER_FAN = 5
 
 LOCATIONS = (
-    {"name": "Půda u babičky", "cost": 0, "multiplier": 1.0},
-    {"name": "Park", "cost": 250, "multiplier": 1.25},
-    {"name": "Herna / pokoj", "cost": 750, "multiplier": 1.50},
-    {"name": "Staveniště", "cost": 2000, "multiplier": 2.00},
-    {"name": "Dům boháče", "cost": 5000, "multiplier": 3.00},
+    {"name": "Půda u babičky", "cost": 0, "multiplier": 1.0, "story": "Začínáš na staré půdě. Zatím jen ty, starý buben a velký sen."},
+    {"name": "Městský park", "cost": 250, "multiplier": 1.25, "story": "První diváci se zastavují. Tvoje kapela konečně má veřejnost."},
+    {"name": "Herna / klub", "cost": 750, "multiplier": 1.50, "story": "Večerní klub nabízí jeviště i první opravdovou atmosféru."},
+    {"name": "Staveniště", "cost": 2000, "multiplier": 2.00, "story": "Industrialní světlo, práce do noci a rostoucí dav."},
+    {"name": "Obří festival", "cost": 5000, "multiplier": 3.00, "story": "Tví fanoušci čekají pod hlavním pódiem. Legendou se můžeš stát právě teď."},
 )
 
 
@@ -276,7 +279,18 @@ class Shop:
         self.drums = drums
         self.upgrade_buttons = {}
         self.speed_upgrade_buttons = {}
-        self.concert_button = pygame.Rect(882, 694, 300, 38)
+        self.location_title_font = pygame.font.SysFont("Segoe UI", 22, bold=True)
+        self.location_stat_font = pygame.font.SysFont("Segoe UI", 15)
+        self.achievement_font = pygame.font.SysFont("Segoe UI", 15, bold=True)
+        self.subtitle_font = pygame.font.SysFont("Segoe UI", 16)
+        self.name_font = pygame.font.SysFont("Segoe UI", 17, bold=True)
+        self.badge_font = pygame.font.SysFont("Segoe UI", 15)
+        self.stat_font = pygame.font.SysFont("Segoe UI", 15)
+        self.button_font = pygame.font.SysFont("Segoe UI", 14, bold=True)
+        self.purchase_font = pygame.font.SysFont("Segoe UI", 16, bold=True)
+        self.manager_font = pygame.font.SysFont("Segoe UI", 16, bold=True)
+        self.concert_font = pygame.font.SysFont("Segoe UI", 17, bold=True)
+        self.concert_button = pygame.Rect(854, 674, 316, 42)
         self.location_button = pygame.Rect(58, 126, 750, 50)
         self.location_upgrade_button = pygame.Rect(604, 133, 194, 36)
         self.concert_cost = 40
@@ -293,6 +307,7 @@ class Shop:
             return
         game.money -= drum.purchase_cost
         drum.owned = True
+        game.check_achievements()
         game.save_game()
         game.notice = f"{drum.name} byl přidán do sestavy!"
         game.notice_timer = 2.5
@@ -304,6 +319,9 @@ class Shop:
             return
         game.money -= drum.upgrade_cost
         drum.upgrade()
+        game.total_upgrades += 1
+        game.quest_progress["upgrades"] = game.total_upgrades
+        game.check_achievements()
         game.save_game()
         game.notice = f"{drum.name} vylepšen!"
         game.notice_timer = 2.0
@@ -348,6 +366,8 @@ class Shop:
             return
         game.money -= next_location["cost"]
         game.location_level += 1
+        game.audience_count = min(MAX_AUDIENCE, game.audience_count + 1)
+        game.check_achievements()
         game.save_game()
         game.notice = f"Nyní hraješ: {LOCATIONS[game.location_level]['name']}!"
         game.notice_timer = 2.5
@@ -359,16 +379,16 @@ class Shop:
         current_location = LOCATIONS[game.location_level]
         pygame.draw.rect(surface, (46, 52, 54), self.location_button, border_radius=8)
         pygame.draw.rect(surface, PANEL_LIGHT, self.location_button, 2, border_radius=8)
-        location_label = font.render(
+        location_label = self.location_title_font.render(
             f"MÍSTO: {current_location['name']}",
             True,
             TEXT,
         )
-        surface.blit(location_label, (72, self.location_button.y + 8))
+        surface.blit(location_label, (72, self.location_button.y + 3))
         multiplier_text = f"Výdělek: {current_location['multiplier']:g}x"
         surface.blit(
-            small_font.render(multiplier_text, True, GREEN),
-            (72, self.location_button.y + 31),
+            self.location_stat_font.render(multiplier_text, True, GREEN),
+            (72, self.location_button.y + 30),
         )
 
         if game.location_level < len(LOCATIONS) - 1:
@@ -395,10 +415,25 @@ class Shop:
             surface.blit(next_label, next_label.get_rect(center=next_button.center))
             self.location_upgrade_button = next_button
 
-        pygame.draw.rect(surface, PANEL, (852, 126, 332, 610), border_radius=8)
-        surface.blit(font.render("DÍLNA", True, TEXT), (882, 150))
-        surface.blit(small_font.render("Vylepšení zvýší odměnu za každý úder.", True, MUTED), (882, 181))
-        pygame.draw.line(surface, PANEL_LIGHT, (882, 214), (1182, 214), 1)
+        panel = pygame.Rect(842, 126, 342, 610)
+        pygame.draw.rect(surface, PANEL, panel, border_radius=12)
+        pygame.draw.rect(surface, PANEL_LIGHT, panel, 1, border_radius=12)
+        surface.blit(font.render("DÍLNA", True, TEXT), (862, 143))
+        achievement_label = self.achievement_font.render(
+            f"ACHIEVEMENTY  {len(game.unlocked_achievements)}/6",
+            True,
+            GREEN if game.unlocked_achievements else MUTED,
+        )
+        surface.blit(achievement_label, achievement_label.get_rect(right=1164, y=153))
+        surface.blit(
+            self.subtitle_font.render(
+                "Vylepši sestavu pro další koncert.",
+                True,
+                MUTED,
+            ),
+            (862, 177),
+        )
+        pygame.draw.line(surface, PANEL_LIGHT, (862, 197), (1164, 197), 1)
 
         self.upgrade_buttons.clear()
         self.speed_upgrade_buttons.clear()
@@ -407,84 +442,116 @@ class Shop:
         for index, drum in enumerate(self.drums):
             if not drum.owned:
                 continue
-            y = 218 + owned_index * 76
+            y = 204 + owned_index * 68
             owned_index += 1
-            card = pygame.Rect(872, y, 320, 70)
-            pygame.draw.rect(surface, PANEL_LIGHT, card, border_radius=8)
+            card = pygame.Rect(854, y, 316, 64)
+            pygame.draw.rect(surface, (42, 52, 55), card, border_radius=8)
+            pygame.draw.rect(surface, (64, 77, 78), card, 1, border_radius=8)
 
-            name_label = font.render(drum.name, True, TEXT)
-            surface.blit(name_label, (882, y + 4))
+            name_label = self.name_font.render(drum.name, True, TEXT)
+            surface.blit(name_label, (864, y + 3))
             level_text = f"Úroveň {drum.level}"
-            level_label = small_font.render(level_text, True, MUTED)
-            level_badge = pygame.Rect(1082, y + 3, 100, 22)
-            pygame.draw.rect(surface, BACKGROUND, level_badge, border_radius=12)
+            level_label = self.badge_font.render(level_text, True, MUTED)
+            level_badge = pygame.Rect(1070, y + 3, 90, 20)
+            pygame.draw.rect(surface, BACKGROUND, level_badge, border_radius=10)
             surface.blit(level_label, level_label.get_rect(center=level_badge.center))
 
             income_text = f"+{drum.income} $ / úder"
             cooldown_text = "bez pauzy" if drum.cooldown == 0 else f"{drum.cooldown:.2f} s pauza"
-            income_label = small_font.render(income_text, True, GREEN)
-            cooldown_label = small_font.render(cooldown_text, True, MUTED)
-            surface.blit(income_label, (882, y + 27))
-            surface.blit(cooldown_label, cooldown_label.get_rect(right=1182, y=y + 27))
+            income_label = self.stat_font.render(income_text, True, GREEN)
+            cooldown_label = self.stat_font.render(cooldown_text, True, MUTED)
+            surface.blit(income_label, (864, y + 24))
+            surface.blit(cooldown_label, cooldown_label.get_rect(right=1160, y=y + 24))
 
-            button = pygame.Rect(882, y + 42, 148, 24)
+            button = pygame.Rect(862, y + 45, 146, 17)
             self.upgrade_buttons[drum] = button
             affordable = game.money >= drum.upgrade_cost
-            button_color = GREEN if affordable else PANEL_LIGHT
+            button_color = GREEN if affordable else (55, 66, 68)
             pygame.draw.rect(surface, button_color, button, border_radius=5)
             label_color = BACKGROUND if affordable else MUTED
-            label = small_font.render(
-                f"{index + 1}  Síla  {drum.upgrade_cost} $",
+            label = self.button_font.render(
+                f"{index + 1} Síla  •  {drum.upgrade_cost} $",
                 True,
                 label_color,
             )
+            if label.get_width() > button.width - 8:
+                label = pygame.transform.smoothscale(label, (button.width - 8, label.get_height()))
             surface.blit(label, label.get_rect(center=button.center))
 
-            speed_button = pygame.Rect(1034, y + 42, 148, 24)
+            speed_button = pygame.Rect(1016, y + 45, 146, 17)
             self.speed_upgrade_buttons[drum] = speed_button
             maxed = drum.speed_level >= drum.max_speed_level
             affordable = game.money >= drum.speed_upgrade_cost
             if maxed:
                 speed_color = (117, 153, 113)
-                speed_text = f"F{index + 1}  Rychlost MAX"
+                speed_text = f"F{index + 1} Rychlost MAX"
             else:
-                speed_color = ACCENT if affordable else PANEL_LIGHT
-                speed_text = (
-                    f"F{index + 1}  Rychlost {drum.speed_level}/{drum.max_speed_level}"
-                    f"  •  {drum.speed_upgrade_cost} $"
-                )
+                speed_color = ACCENT if affordable else (55, 66, 68)
+                speed_text = f"F{index + 1} Rychlost  •  {drum.speed_upgrade_cost} $"
             pygame.draw.rect(surface, speed_color, speed_button, border_radius=5)
-            speed_label = small_font.render(
+            speed_label = self.button_font.render(
                 speed_text,
                 True,
                 TEXT if (maxed or affordable) else MUTED,
             )
+            if speed_label.get_width() > speed_button.width - 8:
+                speed_label = pygame.transform.smoothscale(
+                    speed_label,
+                    (speed_button.width - 8, speed_label.get_height()),
+                )
             surface.blit(speed_label, speed_label.get_rect(center=speed_button.center))
 
-        purchase_y = 218 + owned_index * 76
+        purchase_y = 204 + owned_index * 68
         for drum in self.drums:
             if drum.owned:
                 continue
-            button = pygame.Rect(872, purchase_y, 320, 38)
+            button = pygame.Rect(854, purchase_y, 316, 32)
             self.instrument_buttons[drum] = button
-            pygame.draw.rect(surface, ACCENT if game.money >= drum.purchase_cost else PANEL_LIGHT,
-                             button, border_radius=6)
-            label = small_font.render(
-                f"Koupit {drum.name}  -  {drum.purchase_cost} $",
+            affordable = game.money >= drum.purchase_cost
+            pygame.draw.rect(
+                surface,
+                ACCENT if affordable else (55, 66, 68),
+                button,
+                border_radius=7,
+            )
+            label = self.purchase_font.render(
+                f"Koupit {drum.name}  •  {drum.purchase_cost} $",
                 True,
-                TEXT if game.money >= drum.purchase_cost else MUTED,
+                TEXT if affordable else MUTED,
             )
             surface.blit(label, label.get_rect(center=button.center))
-            purchase_y += 42
+            purchase_y += 36
 
         active = self.concert_time_left > 0
         concert_color = ACCENT if not active else (117, 153, 113)
-        pygame.draw.rect(surface, concert_color, self.concert_button, border_radius=5)
+        manager_text = (
+            f"Manažer • úroveň {game.manager_level} • "
+            f"+{(game.manager_level + 1) * 2} $/s • {game.manager_cost} $"
+        )
+        manager_label = self.manager_font.render(
+            manager_text,
+            True,
+            BACKGROUND if game.money >= game.manager_cost else MUTED,
+        )
+        if manager_label.get_width() > game.manager_button.width - 16:
+            manager_label = pygame.transform.smoothscale(
+                manager_label,
+                (game.manager_button.width - 16, manager_label.get_height()),
+            )
+        pygame.draw.rect(
+            surface,
+            GREEN if game.money >= game.manager_cost else (55, 66, 68),
+            game.manager_button,
+            border_radius=8,
+        )
+        surface.blit(manager_label, manager_label.get_rect(center=game.manager_button.center))
+
+        pygame.draw.rect(surface, concert_color, self.concert_button, border_radius=8)
         if active:
             label_text = f"Koncert: 2x  ({self.concert_time_left:.1f} s)"
         else:
-            label_text = f"C  Odehrát koncert  -  {self.concert_cost} $"
-        label = font.render(label_text, True, TEXT)
+            label_text = f"C  Odehrát koncert  •  {self.concert_cost} $"
+        label = self.concert_font.render(label_text, True, TEXT)
         surface.blit(label, label.get_rect(center=self.concert_button.center))
 
 
@@ -500,7 +567,7 @@ class GameManager:
         self.current_resolution = (WIDTH, HEIGHT)
         self.settings_open = False
         self.settings_buttons = {}
-        self.settings_button = pygame.Rect(320, 34, 202, 52)
+        self.settings_button = pygame.Rect(610, 37, 184, 46)
         self.keybind_waiting = None
         self.resolution_options = (
             ("1220 x 780", (1220, 780)),
@@ -509,24 +576,58 @@ class GameManager:
             ("1920 x 1080", (1920, 1080)),
         )
         self.clock = pygame.time.Clock()
-        self.font = pygame.font.Font(None, 30)
-        self.small_font = pygame.font.Font(None, 23)
-        self.title_font = pygame.font.Font(None, 48)
+        self.font = pygame.font.SysFont("Segoe UI", 30)
+        self.small_font = pygame.font.SysFont("Segoe UI", 23)
+        self.title_font = pygame.font.SysFont("Segoe UI", 48, bold=True)
+        self.audience_font = pygame.font.SysFont("Segoe UI", 14, bold=True)
+        self.coin_font = pygame.font.SysFont("Segoe UI", 10, bold=True)
+        self.chapter_font = pygame.font.SysFont("Segoe UI", 16, bold=True)
+        self.story_font = pygame.font.SysFont("Segoe UI", 15)
+        self.quest_font = pygame.font.SysFont("Segoe UI", 13)
+        self.quest_bold_font = pygame.font.SysFont("Segoe UI", 13, bold=True)
+        self.event_font = pygame.font.SysFont("Segoe UI", 13, bold=True)
+        self.notice_font = pygame.font.SysFont("Segoe UI", 17, bold=True)
         self.money = 0
         self.running = True
         self.notice = "Zahraj na bici a vydelavej!"
         self.notice_timer = 3.0
         self.location_level = 0
-
         self.drums = [
-            Drum("Snare", pygame.K_j, "J", 2, 30, (198, 104, 76), (140, 315, 180, 82), 0.55),
+            Drum("Snare", pygame.K_d, "D", 2, 30, (198, 104, 76), (140, 315, 180, 82), 0.55),
             Drum("Kopák", pygame.K_SPACE, "MEZERNÍK", 3, 40, (115, 145, 132), (355, 410, 235, 170), 0.80),
             Drum("Činel", pygame.K_k, "K", 2, 35, (201, 168, 82), (575, 275, 205, 62), 0.65),
-            Drum("Hi-Hat", pygame.K_h, "H", 2, 45, (205, 177, 92), (75, 430, 150, 50), 0.45, 300, False),
-            Drum("Tom", pygame.K_t, "T", 4, 75, (118, 88, 132), (250, 300, 150, 100), 0.60, 500, False),
-            Drum("Crash", pygame.K_l, "L", 5, 100, (215, 190, 92), (620, 210, 210, 50), 0.70, 800, False),
+            Drum("Hi-Hat", pygame.K_f, "F", 2, 45, (205, 177, 92), (75, 430, 150, 50), 0.45, 300, False),
+            Drum("Tom", pygame.K_g, "G", 4, 75, (118, 88, 132), (250, 300, 150, 100), 0.60, 500, False),
+            Drum("Crash", pygame.K_j, "J", 5, 100, (215, 190, 92), (620, 210, 210, 50), 0.70, 800, False),
         ]
         self.shop = Shop(self.drums)
+        self.total_hits = 0
+        self.total_earned = 0
+        self.total_upgrades = 0
+        self.audience_count = 0
+        self.audience_growth_progress = 0
+        self.last_hit_drum = None
+        self.same_drum_streak = 0
+        self.spam_hit_progress = 0
+        self.manager_level = 0
+        self.manager_cost = 500
+        self.passive_accumulator = 0.0
+        self.hit_particles = []
+        self.audience = []
+        self.coin_particles = []
+        self.animation_time = 0.0
+        self.money_target = (WIDTH - 90, 50)
+        self.unlocked_achievements = set()
+        self.quest_progress = {"hits": 0, "earned": 0, "upgrades": 0}
+        self.quest_claimed = set()
+        self.intro_seen = False
+        self.next_event_in = random.uniform(35.0, 55.0)
+        self.event_time_left = 0.0
+        self.event_name = ""
+        self.event_multiplier = 1.0
+        self.event_button = pygame.Rect(58, 662, 230, 48)
+        self.manager_button = pygame.Rect(854, 622, 316, 42)
+        self.quest_buttons = {}
         if getattr(sys, "frozen", False):
             app_directory = os.path.dirname(sys.executable)
         else:
@@ -560,6 +661,17 @@ class GameManager:
             "fullscreen": self.fullscreen,
             "resolution": list(self.current_resolution),
             "location_level": self.location_level,
+            "total_hits": self.total_hits,
+            "audience_count": self.audience_count,
+            "audience_growth_progress": self.audience_growth_progress,
+            "total_earned": self.total_earned,
+            "total_upgrades": self.total_upgrades,
+            "manager_level": self.manager_level,
+            "manager_cost": self.manager_cost,
+            "unlocked_achievements": sorted(self.unlocked_achievements),
+            "quest_progress": self.quest_progress,
+            "quest_claimed": sorted(self.quest_claimed),
+            "intro_seen": self.intro_seen,
         }
         try:
             with open(self.save_path, "w", encoding="utf-8") as save_file:
@@ -629,6 +741,35 @@ class GameManager:
             len(LOCATIONS) - 1,
             max(0, int(data.get("location_level", 0))),
         )
+        self.total_hits = max(0, int(data.get("total_hits", 0)))
+        self.audience_count = min(
+            MAX_AUDIENCE,
+            max(
+                0,
+                int(data.get(
+                    "audience_count",
+                    self.total_hits // HITS_PER_FAN + self.location_level,
+                )),
+            ),
+        )
+        self.audience_growth_progress = min(
+            HITS_PER_FAN - 1,
+            max(0, int(data.get("audience_growth_progress", 0))),
+        )
+        self.total_earned = max(0, int(data.get("total_earned", 0)))
+        self.total_upgrades = max(0, int(data.get("total_upgrades", 0)))
+        self.manager_level = max(0, int(data.get("manager_level", 0)))
+        self.manager_cost = max(500, int(data.get("manager_cost", 500)))
+        self.unlocked_achievements = set(data.get("unlocked_achievements", []))
+        saved_progress = data.get("quest_progress", {})
+        if isinstance(saved_progress, dict):
+            self.quest_progress = {
+                "hits": max(0, int(saved_progress.get("hits", self.total_hits))),
+                "earned": max(0, int(saved_progress.get("earned", self.total_earned))),
+                "upgrades": max(0, int(saved_progress.get("upgrades", self.total_upgrades))),
+            }
+        self.quest_claimed = set(data.get("quest_claimed", []))
+        self.intro_seen = bool(data.get("intro_seen", False))
 
     def set_resolution(self, resolution):
         self.fullscreen = False
@@ -735,23 +876,181 @@ class GameManager:
         close_label = self.font.render("Zavřít nastavení  (F10 / ESC)", True, BACKGROUND)
         self.screen.blit(close_label, close_label.get_rect(center=close_button.center))
 
+    def check_achievements(self):
+        candidates = {
+            "První úder": self.total_hits >= 1,
+            "Padesátkový rytmus": self.total_hits >= 50,
+            "První tisícovka": self.total_earned >= 1000,
+            "Majitel sestavy": sum(drum.owned for drum in self.drums) >= 4,
+            "Kapela na cestě": self.location_level >= 2,
+            "Stroj na údery": self.total_upgrades >= 10,
+        }
+        for name, unlocked in candidates.items():
+            if unlocked and name not in self.unlocked_achievements:
+                self.unlocked_achievements.add(name)
+                self.notice = f"Achievement odemčen: {name}"
+                self.notice_timer = 3.0
+
+    def buy_manager(self):
+        if self.money < self.manager_cost:
+            self.notice = "Manažera zatím nemůžeš najmout."
+            self.notice_timer = 2.0
+            return
+        self.money -= self.manager_cost
+        self.manager_level += 1
+        self.manager_cost = round(self.manager_cost * 1.8)
+        self.notice = "Manažer přibyl: pasivní příjem se zvýšil!"
+        self.notice_timer = 2.5
+        self.save_game()
+
+    def get_quests(self):
+        return (
+            ("50 úderů", "hits", 50, 250),
+            ("1 000 $ vyděláno", "earned", 1000, 600),
+            ("10 vylepšení", "upgrades", 10, 900),
+        )
+
+    def claim_quest(self, quest_id, reward):
+        if quest_id in self.quest_claimed:
+            return
+        self.quest_claimed.add(quest_id)
+        self.money += reward
+        self.notice = f"Vedlejší úkol splněn: +{reward} $"
+        self.notice_timer = 3.0
+        self.save_game()
+
+    def get_audience_count(self):
+        return self.audience_count
+
+    def get_landed_audience_count(self):
+        return sum(
+            1 for fan in self.audience
+            if not fan["leaving"]
+            and fan["delay"] == 0
+            and abs(fan["x"] - fan["target_x"]) < 24
+        )
+
+    def register_audience_reaction(self, drum):
+        if drum.name == self.last_hit_drum:
+            self.same_drum_streak += 1
+        else:
+            self.last_hit_drum = drum.name
+            self.same_drum_streak = 1
+            self.spam_hit_progress = 0
+
+        if self.same_drum_streak >= 4:
+            self.audience_growth_progress = 0
+            self.spam_hit_progress += 1
+            if self.spam_hit_progress < 3:
+                return False
+
+            self.spam_hit_progress = 0
+            if self.audience_count == 0:
+                return False
+            self.audience_count -= 1
+            candidates = [
+                fan for fan in self.audience
+                if not fan["leaving"]
+            ]
+            if candidates:
+                fan = min(
+                    candidates,
+                    key=lambda item: abs(item["x"] - item["target_x"]),
+                )
+                fan["leaving"] = True
+                fan["target_x"] = -60 if fan["x"] < 431 else 860
+                fan["delay"] = 0.0
+            return True
+
+        if self.audience_count < MAX_AUDIENCE:
+            self.audience_growth_progress += 1
+            if self.audience_growth_progress >= HITS_PER_FAN:
+                self.audience_count += 1
+                self.audience_growth_progress = 0
+        else:
+            self.audience_growth_progress = 0
+        return False
+
+    def spawn_tip_coins(self, count):
+        landed_fans = [
+            fan for fan in self.audience
+            if not fan["leaving"]
+            and fan["delay"] == 0
+            and abs(fan["x"] - fan["target_x"]) < 24
+        ]
+        for index in range(min(count, 3)):
+            if landed_fans:
+                fan = landed_fans[(self.total_hits + index) % len(landed_fans)]
+                start_x = fan["x"]
+                start_y = fan["y"] - 16
+            else:
+                start_x = random.uniform(80, 760)
+                start_y = random.uniform(250, 286)
+            end_x, end_y = self.money_target
+            self.coin_particles.append({
+                "start": (start_x, start_y),
+                "control": (
+                    (start_x + end_x) / 2 + random.uniform(-55, 55),
+                    min(start_y, end_y) - random.uniform(120, 185),
+                ),
+                "end": (
+                    end_x + random.uniform(-14, 14),
+                    end_y + random.uniform(-5, 5),
+                ),
+                "progress": 0.0,
+            })
+
     def handle_hit(self, drum):
         location_multiplier = LOCATIONS[self.location_level]["multiplier"]
         concert_multiplier = 2 if self.shop.concert_time_left > 0 else 1
-        multiplier = location_multiplier * concert_multiplier
+        event_multiplier = self.event_multiplier if self.event_time_left > 0 else 1.0
+        multiplier = location_multiplier * concert_multiplier * event_multiplier
         income = drum.hit()
         if income is None:
             return
-        earned = round(income * multiplier)
+        audience_left = self.register_audience_reaction(drum)
+        tip = self.get_landed_audience_count() // 4
+        tip_earned = round(tip * multiplier)
+        earned = round(income * multiplier) + tip_earned
         self.money += earned
+        self.total_hits += 1
+        self.total_earned += earned
+        self.quest_progress["hits"] = self.total_hits
+        self.quest_progress["earned"] = self.total_earned
+        cx, cy = drum.hit_area.center
+        for index in range(12):
+            angle = math.tau * index / 12 + random.uniform(-0.2, 0.2)
+            speed = random.uniform(35, 110)
+            self.hit_particles.append({
+                "x": cx,
+                "y": cy,
+                "vx": math.cos(angle) * speed,
+                "vy": math.sin(angle) * speed - 20,
+                "life": random.uniform(0.35, 0.75),
+                "color": drum.color,
+                "size": random.randint(3, 7),
+            })
+        self.check_achievements()
         self.save_game()
-        self.notice = f"{drum.name}: +{earned} $"
-        self.notice_timer = 0.8
+        if tip:
+            self.spawn_tip_coins(tip)
+            self.notice = f"{drum.name}: +{earned} $  (dýško {tip_earned} $)"
+        else:
+            self.notice = f"{drum.name}: +{earned} $"
+        if audience_left:
+            self.notice = "Publikum se nudí — střídej bicí!"
+            self.notice_timer = 2.5
+        else:
+            self.notice_timer = 0.8
 
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             self.running = False
         elif event.type == pygame.KEYDOWN and not getattr(event, "repeat", False):
+            if not self.intro_seen:
+                self.intro_seen = True
+                self.save_game()
+                return
             if self.settings_open and self.keybind_waiting:
                 drum = next(
                     (item for item in self.drums if item.name == self.keybind_waiting),
@@ -811,6 +1110,10 @@ class GameManager:
                         break
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             position = self.logical_mouse_position(event.pos)
+            if not self.intro_seen:
+                self.intro_seen = True
+                self.save_game()
+                return
             if self.settings_open:
                 if self.settings_buttons.get("fullscreen").collidepoint(position):
                     if self.fullscreen:
@@ -836,6 +1139,18 @@ class GameManager:
             if self.settings_button.collidepoint(position):
                 self.settings_open = True
                 return
+            if self.manager_button.collidepoint(position):
+                self.buy_manager()
+                return
+            for quest_id, button in self.quest_buttons.items():
+                if button.collidepoint(position):
+                    for title, progress_key, target, reward in self.get_quests():
+                        quest_key = f"{progress_key}:{target}"
+                        if quest_key != quest_id:
+                            continue
+                        if self.quest_progress[progress_key] >= target:
+                            self.claim_quest(quest_key, reward)
+                    return
             if self.shop.location_upgrade_button.collidepoint(position):
                 self.shop.buy_location(self)
                 return
@@ -862,10 +1177,100 @@ class GameManager:
                     break
 
     def update(self, dt):
+        self.animation_time += dt
         self.shop.update(dt)
         for drum in self.drums:
             if drum.owned:
                 drum.update(dt)
+        desired_audience = self.get_audience_count()
+        shirt_colors = (
+            (115, 145, 132),
+            (198, 104, 76),
+            (201, 168, 82),
+            (117, 126, 174),
+            (164, 119, 164),
+        )
+        skin_colors = (
+            (205, 163, 128),
+            (183, 137, 108),
+            (224, 188, 150),
+        )
+        active_audience = sum(not fan["leaving"] for fan in self.audience)
+        occupied_slots = {
+            round(fan["target_x"])
+            for fan in self.audience
+            if not fan["leaving"]
+        }
+        while active_audience < desired_audience:
+            slot_index = next(
+                (
+                    index for index in range(MAX_AUDIENCE)
+                    if 82 + index * 54 not in occupied_slots
+                ),
+                None,
+            )
+            if slot_index is None:
+                break
+            target_x = 82 + slot_index * 54
+            self.audience.append({
+                "x": -24 if target_x < WIDTH // 2 else 830,
+                "target_x": target_x,
+                "y": 248 + (slot_index % 3) * 13,
+                "delay": slot_index * 0.12,
+                "phase": slot_index * 0.83,
+                "shirt": shirt_colors[slot_index % len(shirt_colors)],
+                "skin": skin_colors[slot_index % len(skin_colors)],
+                "leaving": False,
+            })
+            occupied_slots.add(target_x)
+            active_audience += 1
+        for fan in self.audience:
+            if fan["delay"] > 0:
+                fan["delay"] = max(0.0, fan["delay"] - dt)
+                continue
+            distance = fan["target_x"] - fan["x"]
+            speed = 230 if fan["leaving"] else 165
+            step = min(abs(distance), speed * dt)
+            fan["x"] += step if distance > 0 else -step
+        self.audience = [
+            fan for fan in self.audience
+            if not fan["leaving"] or -45 <= fan["x"] <= 850
+        ]
+
+        if self.manager_level > 0:
+            passive = self.manager_level * 2 * LOCATIONS[self.location_level]["multiplier"]
+            self.passive_accumulator += passive * dt
+            if self.passive_accumulator >= 1:
+                amount = int(self.passive_accumulator)
+                self.money += amount
+                self.passive_accumulator -= amount
+
+        if self.event_time_left > 0:
+            self.event_time_left = max(0.0, self.event_time_left - dt)
+            if self.event_time_left == 0:
+                self.event_multiplier = 1.0
+                self.next_event_in = random.uniform(45.0, 70.0)
+        else:
+            self.next_event_in -= dt
+            if self.next_event_in <= 0:
+                self.event_name = random.choice(("Šance publika", "Hvězdná energie", "Dvojitý rytmus"))
+                self.event_multiplier = random.choice((1.5, 2.0))
+                self.event_time_left = 12.0
+                self.notice = f"Event: {self.event_name} - x{self.event_multiplier:g}"
+                self.notice_timer = 4.0
+
+        for particle in self.hit_particles:
+            particle["life"] -= dt
+            particle["x"] += particle["vx"] * dt
+            particle["y"] += particle["vy"] * dt
+            particle["vy"] += 260 * dt
+        self.hit_particles = [particle for particle in self.hit_particles if particle["life"] > 0]
+        for coin in self.coin_particles:
+            coin["progress"] += dt / 0.9
+        self.coin_particles = [
+            coin for coin in self.coin_particles
+            if coin["progress"] < 1.0
+        ]
         self.notice_timer = max(0.0, self.notice_timer - dt)
 
     def draw_location_background(self):
@@ -913,113 +1318,291 @@ class GameManager:
                 pygame.draw.rect(self.screen, (242, 202, 105), (x, 300, 42, 72))
 
     def draw_concert_crowd(self):
-        if self.shop.concert_time_left <= 0:
-            return
-
-        elapsed = self.shop.concert_duration - self.shop.concert_time_left
-        pulse = int((math.sin(elapsed * 5.0) + 1) * 18)
-        stage_y = 170
-
-        pygame.draw.rect(
-            self.screen,
-            (70, 52, 66),
-            (56, stage_y - 18, 750, 150),
-            border_radius=6,
-        )
-        pygame.draw.rect(
-            self.screen,
-            (238, 119, 74),
-            (56, stage_y - 18, 750, 5),
-        )
-
-        banner = self.title_font.render("KONCERT", True, (255, 215, 125))
-        self.screen.blit(banner, banner.get_rect(center=(431, stage_y + 15)))
-
-        light_colors = [
-            (238, 119, 74),
-            (151, 204, 139),
-            (201, 168, 82),
-        ]
-        for index, x in enumerate((120, 431, 742)):
-            color = tuple(min(255, channel + pulse) for channel in light_colors[index])
-            pygame.draw.circle(self.screen, color, (x, stage_y - 8), 9)
-            pygame.draw.polygon(
+        concert_active = self.shop.concert_time_left > 0
+        if concert_active:
+            elapsed = self.shop.concert_duration - self.shop.concert_time_left
+            pulse = int((math.sin(elapsed * 5.0) + 1) * 18)
+            stage_y = 170
+            pygame.draw.rect(
                 self.screen,
-                tuple(max(30, channel - 55) for channel in color),
-                (
-                    (x - 7, stage_y),
-                    (x - 42, stage_y + 130),
-                    (x + 42, stage_y + 130),
-                    (x + 7, stage_y),
-                ),
+                (70, 52, 66),
+                (56, stage_y - 18, 750, 150),
+                border_radius=6,
             )
+            pygame.draw.rect(
+                self.screen,
+                ACCENT,
+                (56, stage_y - 18, 750, 5),
+            )
+            banner = self.title_font.render("KONCERT", True, (255, 215, 125))
+            self.screen.blit(banner, banner.get_rect(center=(431, stage_y + 15)))
+            light_colors = (ACCENT, GREEN, (201, 168, 82))
+            for index, x in enumerate((120, 431, 742)):
+                color = tuple(
+                    min(255, channel + pulse)
+                    for channel in light_colors[index]
+                )
+                pygame.draw.circle(self.screen, color, (x, stage_y - 8), 9)
+                pygame.draw.polygon(
+                    self.screen,
+                    tuple(max(30, channel - 55) for channel in color),
+                    (
+                        (x - 7, stage_y),
+                        (x - 42, stage_y + 130),
+                        (x + 42, stage_y + 130),
+                        (x + 7, stage_y),
+                    ),
+                )
 
-        people = [
-            (82, 265, (115, 145, 132)),
-            (140, 278, (198, 104, 76)),
-            (198, 260, (201, 168, 82)),
-            (256, 276, (115, 145, 132)),
-            (314, 258, (198, 104, 76)),
-            (372, 275, (201, 168, 82)),
-            (430, 262, (115, 145, 132)),
-            (488, 278, (198, 104, 76)),
-            (546, 260, (201, 168, 82)),
-            (604, 275, (115, 145, 132)),
-            (662, 258, (198, 104, 76)),
-            (720, 276, (201, 168, 82)),
-            (778, 260, (115, 145, 132)),
-        ]
-        for index, (x, y, shirt) in enumerate(people):
-            arm_up = math.sin(elapsed * 7.0 + index * 1.3) > -0.15
-            pygame.draw.circle(self.screen, (68, 48, 44), (x, y - 20), 10)
-            pygame.draw.rect(self.screen, shirt, (x - 13, y - 10, 26, 39), border_radius=7)
-            if arm_up:
-                arm_direction = -1 if index % 2 == 0 else 1
+        previous_clip = self.screen.get_clip()
+        self.screen.set_clip(previous_clip.clip(pygame.Rect(56, 176, 750, 372)))
+        for fan in self.audience:
+            x = round(fan["x"])
+            bob = round(math.sin(self.animation_time * 4 + fan["phase"]) * 2)
+            y = round(fan["y"] + bob)
+            walking = abs(fan["target_x"] - fan["x"]) > 1.5
+            wave = math.sin(self.animation_time * 3.5 + fan["phase"]) > -0.1
+            leg_swing = round(math.sin(self.animation_time * 9 + fan["phase"]) * 4)
+            pygame.draw.ellipse(
+                self.screen,
+                (22, 27, 29),
+                (x - 12, y + 13, 24, 7),
+            )
+            pygame.draw.rect(
+                self.screen,
+                fan["shirt"],
+                (x - 9, y - 10, 18, 21),
+                border_radius=6,
+            )
+            pygame.draw.circle(self.screen, fan["skin"], (x, y - 17), 7)
+            if wave:
                 pygame.draw.line(
                     self.screen,
-                    (68, 48, 44),
-                    (x + arm_direction * 11, y),
-                    (x + arm_direction * 24, y - 29),
-                    5,
+                    fan["skin"],
+                    (x - 7, y - 6),
+                    (x - 15, y - 23),
+                    4,
+                )
+                pygame.draw.line(
+                    self.screen,
+                    fan["skin"],
+                    (x + 7, y - 6),
+                    (x + 15, y + 1),
+                    4,
                 )
             else:
                 pygame.draw.line(
                     self.screen,
-                    (68, 48, 44),
-                    (x - 11, y),
-                    (x - 27, y + 12),
-                    5,
+                    fan["skin"],
+                    (x - 7, y - 6),
+                    (x - 15, y + 1),
+                    4,
                 )
                 pygame.draw.line(
                     self.screen,
-                    (68, 48, 44),
-                    (x + 11, y),
-                    (x + 27, y + 12),
-                    5,
+                    fan["skin"],
+                    (x + 7, y - 6),
+                    (x + 15, y - 23),
+                    4,
+                )
+            if walking:
+                pygame.draw.line(
+                    self.screen,
+                    (35, 40, 42),
+                    (x - 4, y + 10),
+                    (x - 7 + leg_swing, y + 19),
+                    4,
+                )
+                pygame.draw.line(
+                    self.screen,
+                    (35, 40, 42),
+                    (x + 4, y + 10),
+                    (x + 7 - leg_swing, y + 19),
+                    4,
+                )
+            else:
+                pygame.draw.line(
+                    self.screen,
+                    (35, 40, 42),
+                    (x - 4, y + 10),
+                    (x - 5, y + 19),
+                    4,
+                )
+                pygame.draw.line(
+                    self.screen,
+                    (35, 40, 42),
+                    (x + 4, y + 10),
+                    (x + 5, y + 19),
+                    4,
+                )
+
+        crowd_badge = pygame.Rect(66, 184, 164, 24)
+        pygame.draw.rect(self.screen, (24, 31, 33), crowd_badge, border_radius=7)
+        crowd_text = self.audience_font.render(
+            f"PUBLIKUM  {self.audience_count:02d}/{MAX_AUDIENCE}",
+            True,
+            (255, 215, 125) if concert_active else TEXT,
+        )
+        self.screen.blit(crowd_text, crowd_text.get_rect(center=crowd_badge.center))
+        self.screen.set_clip(previous_clip)
+
+    def draw_tip_coins(self):
+        for coin in self.coin_particles:
+            progress = min(1.0, coin["progress"])
+            inverse = 1 - progress
+            start_x, start_y = coin["start"]
+            control_x, control_y = coin["control"]
+            end_x, end_y = coin["end"]
+            x = (
+                inverse * inverse * start_x
+                + 2 * inverse * progress * control_x
+                + progress * progress * end_x
+            )
+            y = (
+                inverse * inverse * start_y
+                + 2 * inverse * progress * control_y
+                + progress * progress * end_y
+            )
+            spin = max(3, round(14 * abs(math.cos(progress * math.tau * 2))))
+            coin_rect = pygame.Rect(round(x) - spin // 2, round(y) - 7, spin, 14)
+            pygame.draw.ellipse(self.screen, (95, 67, 25), coin_rect.move(1, 2))
+            pygame.draw.ellipse(self.screen, (244, 194, 77), coin_rect)
+            pygame.draw.ellipse(self.screen, (255, 229, 145), coin_rect, 2)
+            if spin >= 8:
+                coin_text = self.coin_font.render("$", True, (130, 89, 29))
+                self.screen.blit(
+                    coin_text,
+                    coin_text.get_rect(center=coin_rect.center),
                 )
 
     def draw(self):
         self.screen.fill(BACKGROUND)
-        pygame.draw.rect(self.screen, PANEL, (36, 126, 790, 610), border_radius=8)
+        pygame.draw.rect(self.screen, PANEL, (36, 126, 790, 610), border_radius=12)
+        pygame.draw.rect(self.screen, PANEL_LIGHT, (36, 126, 790, 610), 1, border_radius=12)
         pygame.draw.rect(self.screen, PANEL_LIGHT, (56, 548, 750, 2))
         self.draw_location_background()
         self.draw_concert_crowd()
-        self.screen.blit(self.title_font.render("DRUM TYCOON", True, TEXT), (42, 34))
+        self.screen.blit(self.title_font.render("DRUM TYCOON", True, TEXT), (42, 26))
         self.screen.blit(self.small_font.render("Zahraj. Vylepšuj. Vyraz na koncert.", True, MUTED), (46, 83))
 
         balance = self.title_font.render(f"{self.money} $", True, GREEN)
-        self.screen.blit(balance, (WIDTH - balance.get_width() - 42, 38))
+        balance_rect = balance.get_rect(topleft=(WIDTH - balance.get_width() - 42, 26))
+        self.screen.blit(balance, balance_rect)
+        self.money_target = (balance_rect.centerx, balance_rect.centery)
         self.screen.blit(self.small_font.render("TVÉ PENÍZE", True, MUTED),
-                         (WIDTH - balance.get_width() - 42, 82))
+                         (WIDTH - balance.get_width() - 42, 84))
 
         for drum in self.drums:
             if drum.owned:
                 drum.draw(self.screen, self.font, self.small_font)
+        for particle in self.hit_particles:
+            alpha = min(255, int(particle["life"] * 360))
+            particle_surface = pygame.Surface((particle["size"] * 2, particle["size"] * 2), pygame.SRCALPHA)
+            pygame.draw.circle(
+                particle_surface,
+                (*particle["color"], alpha),
+                (particle["size"], particle["size"]),
+                particle["size"],
+            )
+            self.screen.blit(particle_surface, (particle["x"] - particle["size"], particle["y"] - particle["size"]))
+        self.draw_tip_coins()
         self.shop.draw(self.screen, self.font, self.small_font, self)
 
+        chapter = LOCATIONS[self.location_level]
+        story_box = pygame.Rect(56, 648, 400, 76)
+        pygame.draw.rect(self.screen, (29, 37, 39), story_box, border_radius=9)
+        pygame.draw.rect(self.screen, (64, 77, 78), story_box, 1, border_radius=9)
+        chapter_label = self.chapter_font.render(
+            f"KAPITOLA {self.location_level + 1}: {chapter['name'].upper()}",
+            True,
+            GREEN,
+        )
+        self.screen.blit(chapter_label, (68, story_box.y + 8))
+        lines = []
+        line = ""
+        for word in chapter["story"].split():
+            candidate = f"{line} {word}".strip()
+            if self.story_font.size(candidate)[0] > story_box.width - 24 and line:
+                lines.append(line)
+                line = word
+            else:
+                line = candidate
+        if line:
+            lines.append(line)
+        for line_index, text in enumerate(lines[:2]):
+            self.screen.blit(
+                self.story_font.render(text, True, MUTED),
+                (68, story_box.y + 34 + line_index * 18),
+            )
+
+        self.quest_buttons.clear()
+        quest_panel = pygame.Rect(468, 648, 338, 76)
+        pygame.draw.rect(self.screen, (29, 37, 39), quest_panel, border_radius=9)
+        pygame.draw.rect(self.screen, (64, 77, 78), quest_panel, 1, border_radius=9)
+        if self.event_time_left > 0:
+            event_text = (
+                f"EVENT  {self.event_name.upper()}  ·  "
+                f"x{self.event_multiplier:g}  ·  {self.event_time_left:.0f} s"
+            )
+        else:
+            event_text = f"DALŠÍ EVENT ZA {max(0, int(self.next_event_in))} s"
+        event_label = self.event_font.render(
+            event_text,
+            True,
+            ACCENT if self.event_time_left > 0 else MUTED,
+        )
+        if event_label.get_width() > quest_panel.width - 20:
+            event_label = pygame.transform.smoothscale(
+                event_label,
+                (quest_panel.width - 20, event_label.get_height()),
+            )
+        self.screen.blit(event_label, (quest_panel.x + 10, quest_panel.y + 4))
+        for quest_index, (title, progress_key, target, reward) in enumerate(self.get_quests()):
+            progress = min(target, self.quest_progress[progress_key])
+            quest_key = f"{progress_key}:{target}"
+            claimed = quest_key in self.quest_claimed
+            quest_rect = pygame.Rect(478, 670 + quest_index * 17, 318, 16)
+            ready = progress >= target and not claimed
+            pygame.draw.rect(
+                self.screen,
+                (55, 74, 65) if ready else (39, 49, 51),
+                quest_rect,
+                border_radius=5,
+            )
+            quest_text = f"{title}  ·  {progress}/{target}"
+            if progress >= target and not claimed:
+                quest_text += f"  ·  VYZVEDNOUT {reward} $"
+            elif claimed:
+                quest_text += "  ·  SPLNĚNO"
+            quest_font = self.quest_bold_font if ready else self.quest_font
+            label = quest_font.render(
+                quest_text,
+                True,
+                TEXT if progress >= target else MUTED,
+            )
+            if label.get_width() > quest_rect.width - 12:
+                label = pygame.transform.smoothscale(
+                    label,
+                    (quest_rect.width - 12, label.get_height()),
+                )
+            self.screen.blit(
+                label,
+                (quest_rect.x + 7, quest_rect.centery - label.get_height() // 2),
+            )
+            self.quest_buttons[quest_key] = quest_rect
+
         if self.notice_timer > 0:
-            notice_surface = self.font.render(self.notice, True, ACCENT)
-            self.screen.blit(notice_surface, (58, 576))
+            notice_surface = self.notice_font.render(
+                self.notice,
+                True,
+                ACCENT,
+            )
+            if notice_surface.get_width() > 385:
+                notice_surface = pygame.transform.smoothscale(
+                    notice_surface,
+                    (385, notice_surface.get_height()),
+                )
+            self.screen.blit(notice_surface, (408, 87))
         pygame.draw.rect(self.screen, PANEL_LIGHT, self.settings_button, border_radius=6)
         pygame.draw.circle(
             self.screen,
@@ -1034,14 +1617,41 @@ class GameManager:
             (self.settings_button.left + 30, self.settings_button.centery),
             4,
         )
-        settings_label = self.font.render("Nastavení  F10", True, TEXT)
+        settings_label = self.small_font.render("Nastavení  F10", True, TEXT)
         self.screen.blit(
             settings_label,
-            settings_label.get_rect(center=self.settings_button.center),
+            settings_label.get_rect(
+                center=(self.settings_button.centerx + 12, self.settings_button.centery),
+            ),
         )
 
         if self.settings_open:
             self.draw_settings()
+
+        if not self.intro_seen:
+            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            overlay.fill((8, 12, 14, 225))
+            self.screen.blit(overlay, (0, 0))
+            card = pygame.Rect(250, 205, 720, 330)
+            pygame.draw.rect(self.screen, PANEL, card, border_radius=14)
+            pygame.draw.rect(self.screen, ACCENT, card, 3, border_radius=14)
+            title = self.title_font.render("TVŮJ PRVNÍ KONCERT", True, TEXT)
+            self.screen.blit(title, title.get_rect(center=(card.centerx, card.y + 58)))
+            intro_lines = (
+                "Začínáš na staré půdě za garáží.",
+                "Bubnuješ, vyděláváš a zvyšuješ úroveň celé sestavy.",
+                "Odemkývej parky, kluby, staveniště a nakonec festival.",
+                "Najmi manažera, splň úkoly a chytej náhodné bonusové eventy.",
+            )
+            y = card.y + 110
+            for line in intro_lines:
+                rendered = self.font.render(line, True, MUTED)
+                self.screen.blit(rendered, rendered.get_rect(center=(card.centerx, y)))
+                y += 38
+            start = pygame.Rect(card.x + 170, card.bottom - 62, 380, 42)
+            pygame.draw.rect(self.screen, GREEN, start, border_radius=8)
+            start_label = self.font.render("Začít hrát  (ENTER / klik)", True, BACKGROUND)
+            self.screen.blit(start_label, start_label.get_rect(center=start.center))
 
         display_width, display_height = self.display.get_size()
         scale = min(display_width / WIDTH, display_height / HEIGHT)
